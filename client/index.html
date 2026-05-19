@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Orders Dashboard</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f1117;
+      --surface:   #1a1d27;
+      --border:    rgba(255,255,255,0.08);
+      --text:      #e8eaf0;
+      --muted:     #7a7f96;
+      --accent:    #6c63ff;
+      --green:     #2dd4a0;
+      --amber:     #f5a623;
+      --blue:      #4a9eff;
+      --red:       #ff5c6a;
+      --radius:    10px;
+    }
+
+    body {
+      font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 32px 24px;
+    }
+
+    /* ── Header ─────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 28px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand svg { color: var(--accent); }
+    h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.3px; }
+    .subtitle { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+    /* ── Connection badge ────────────────────────────────── */
+    #ws-status {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 13px; font-weight: 500; padding: 6px 12px;
+      border-radius: 99px; border: 1px solid var(--border);
+      background: var(--surface); transition: all 0.3s;
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+    }
+    #ws-status.connected .dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    #ws-status.disconnected .dot { background: var(--red); }
+
+    /* ── Stats row ───────────────────────────────────────── */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px;
+    }
+    .stat-card .label { font-size: 11px; text-transform: uppercase;
+      letter-spacing: 0.6px; color: var(--muted); margin-bottom: 6px; }
+    .stat-card .value { font-size: 26px; font-weight: 700; }
+    .stat-card.pending .value  { color: var(--amber); }
+    .stat-card.shipped .value  { color: var(--blue); }
+    .stat-card.delivered .value { color: var(--green); }
+    .stat-card.total .value    { color: var(--text); }
+
+    /* ── Action bar ──────────────────────────────────────── */
+    .actions {
+      display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px;
+    }
+    button {
+      cursor: pointer; border: none; border-radius: 8px;
+      font-size: 13px; font-weight: 500; padding: 8px 16px;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    button:hover { opacity: 0.85; }
+    button:active { transform: scale(0.97); }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-outline {
+      background: transparent; color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-outline:hover { border-color: var(--accent); color: var(--accent); opacity: 1; }
+
+    /* ── Add order form ──────────────────────────────────── */
+    #add-form {
+      display: none; background: var(--surface);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 20px; margin-bottom: 20px;
+      animation: slideDown 0.2s ease;
+    }
+    #add-form.open { display: block; }
+    @keyframes slideDown { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+    .form-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+    .form-group { flex: 1; min-width: 160px; }
+    label { display: block; font-size: 11px; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+    input, select {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 7px;
+      padding: 8px 10px; font-size: 14px;
+      outline: none; transition: border-color 0.2s;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+    select option { background: var(--surface); }
+
+    /* ── Event log ───────────────────────────────────────── */
+    .log-section { margin-bottom: 20px; }
+    .log-header {
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;
+      color: var(--muted); margin-bottom: 8px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    #event-log {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px;
+      max-height: 130px; overflow-y: auto;
+      font-family: 'Fira Code', 'Consolas', monospace;
+      font-size: 12px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .log-entry { display: flex; gap: 8px; animation: fadeIn 0.3s ease; }
+    .log-time { color: var(--muted); min-width: 72px; }
+    .log-op   { font-weight: 600; min-width: 64px; }
+    .log-op.INSERT  { color: var(--green); }
+    .log-op.UPDATE  { color: var(--amber); }
+    .log-op.DELETE  { color: var(--red); }
+    .log-op.SYSTEM  { color: var(--muted); }
+
+    /* ── Orders table ────────────────────────────────────── */
+    .table-wrapper {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); overflow: hidden;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    thead { background: rgba(255,255,255,0.03); }
+    th {
+      text-align: left; padding: 12px 16px;
+      font-size: 11px; text-transform: uppercase;
+      letter-spacing: 0.5px; color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 13px 16px; border-bottom: 1px solid var(--border); font-size: 14px; }
+    tr:last-child td { border-bottom: none; }
+    tr { transition: background 0.2s; }
+    tr:hover { background: rgba(255,255,255,0.02); }
+
+    /* ── Row highlight animations ────────────────────────── */
+    @keyframes fadeIn  { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    @keyframes flash-green  { 0%,100%{background:transparent} 30%{background:rgba(45,212,160,0.15)} }
+    @keyframes flash-amber  { 0%,100%{background:transparent} 30%{background:rgba(245,166,35,0.12)} }
+    @keyframes flash-red    { 0%,100%{background:transparent} 30%{background:rgba(255,92,106,0.12)} }
+    tr.flash-insert { animation: flash-green 1.2s ease; }
+    tr.flash-update { animation: flash-amber 1.2s ease; }
+
+    /* ── Status badge ────────────────────────────────────── */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 500;
+    }
+    .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; }
+    .badge.pending  { background: rgba(245,166,35,0.12); color: var(--amber); }
+    .badge.pending::before  { background: var(--amber); }
+    .badge.shipped  { background: rgba(74,158,255,0.12); color: var(--blue); }
+    .badge.shipped::before  { background: var(--blue); }
+    .badge.delivered{ background: rgba(45,212,160,0.12); color: var(--green); }
+    .badge.delivered::before{ background: var(--green); }
+
+    /* ── Row actions ─────────────────────────────────────── */
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-xs {
+      font-size: 11px; padding: 4px 8px; border-radius: 5px; font-weight: 500;
+      cursor: pointer; border: 1px solid var(--border);
+      background: transparent; color: var(--muted);
+      transition: all 0.15s;
+    }
+    .btn-xs:hover { border-color: var(--accent); color: var(--accent); }
+    .btn-xs.del:hover { border-color: var(--red); color: var(--red); }
+
+    /* ── Empty state ─────────────────────────────────────── */
+    #empty { text-align: center; padding: 48px; color: var(--muted); display: none; }
+    #empty p { margin-top: 8px; font-size: 14px; }
+
+    /* ── Footer ──────────────────────────────────────────── */
+    footer {
+      margin-top: 28px; text-align: center;
+      font-size: 12px; color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>
+      <circle cx="16" cy="10" r="2" fill="currentColor" stroke="none" opacity="0.5"/>
+      <path d="M16 10v0" stroke="none"/>
+    </svg>
+    <div>
+      <h1>Live Orders</h1>
+      <div class="subtitle">Real-time updates via WebSocket + PostgreSQL LISTEN/NOTIFY</div>
+    </div>
+  </div>
+  <div id="ws-status" class="disconnected">
+    <span class="dot"></span>
+    <span id="ws-label">Connecting...</span>
+  </div>
+</header>
+
+<!-- Stats -->
+<div class="stats">
+  <div class="stat-card total">
+    <div class="label">Total Orders</div>
+    <div class="value" id="stat-total">—</div>
+  </div>
+  <div class="stat-card pending">
+    <div class="label">Pending</div>
+    <div class="value" id="stat-pending">—</div>
+  </div>
+  <div class="stat-card shipped">
+    <div class="label">Shipped</div>
+    <div class="value" id="stat-shipped">—</div>
+  </div>
+  <div class="stat-card delivered">
+    <div class="label">Delivered</div>
+    <div class="value" id="stat-delivered">—</div>
+  </div>
+</div>
+
+<!-- Actions -->
+<div class="actions">
+  <button class="btn-primary" onclick="toggleForm()">+ Add Order</button>
+  <button class="btn-outline" onclick="addRandomOrder()">⚡ Random Order</button>
+  <button class="btn-outline" onclick="clearLog()">Clear Log</button>
+</div>
+
+<!-- Add form -->
+<div id="add-form">
+  <div class="form-row">
+    <div class="form-group">
+      <label>Customer Name</label>
+      <input type="text" id="f-customer" placeholder="e.g. Palash Jain" />
+    </div>
+    <div class="form-group">
+      <label>Product Name</label>
+      <input type="text" id="f-product" placeholder="e.g. Mechanical Keyboard" />
+    </div>
+    <div class="form-group" style="max-width:140px">
+      <label>Status</label>
+      <select id="f-status">
+        <option value="pending">Pending</option>
+        <option value="shipped">Shipped</option>
+        <option value="delivered">Delivered</option>
+      </select>
+    </div>
+    <button class="btn-primary" onclick="submitOrder()">Add</button>
+    <button class="btn-outline" onclick="toggleForm()">Cancel</button>
+  </div>
+</div>
+
+<!-- Event log -->
+<div class="log-section">
+  <div class="log-header">
+    <span style="width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block;"></span>
+    Live Event Stream
+  </div>
+  <div id="event-log">
+    <div class="log-entry">
+      <span class="log-time">--:--:--</span>
+      <span class="log-op SYSTEM">SYSTEM</span>
+      <span>Waiting for WebSocket connection...</span>
+    </div>
+  </div>
+</div>
+
+<!-- Orders table -->
+<div class="table-wrapper">
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Customer</th>
+        <th>Product</th>
+        <th>Status</th>
+        <th>Updated At</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody id="orders-body"></tbody>
+  </table>
+  <div id="empty">
+    <strong>No orders yet</strong>
+    <p>Add an order above or insert directly into the database.</p>
+  </div>
+</div>
+
+<footer>
+  Built with PostgreSQL LISTEN/NOTIFY · Node.js · WebSockets &nbsp;|&nbsp; No polling — pure event-driven
+</footer>
+
+<script>
+  // ── State ───────────────────────────────────────────────────────────────
+  const orders = new Map(); // id → order object
+  let ws = null;
+  let reconnectTimeout = null;
+
+  // ── WebSocket ───────────────────────────────────────────────────────────
+  function connect() {
+    const wsUrl = `ws://${location.host}`;
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+      setStatus("connected", "Live");
+      logEvent("SYSTEM", "WebSocket connected", "var(--muted)");
+    };
+
+    ws.onclose = () => {
+      setStatus("disconnected", "Reconnecting...");
+      logEvent("SYSTEM", "Disconnected. Retrying in 3s...", "var(--red)");
+      reconnectTimeout = setTimeout(connect, 3000);
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      handleMessage(msg);
+    };
+  }
+
+  function handleMessage(msg) {
+    if (msg.type === "CONNECTED") {
+      logEvent("SYSTEM", msg.message);
+      return;
+    }
+
+    if (msg.type === "ORDER_CHANGE") {
+      const { operation, data } = msg;
+      const time = new Date(msg.timestamp).toLocaleTimeString();
+
+      const desc = operation === "DELETE"
+        ? `Order #${data.id} deleted (${data.customer_name})`
+        : `Order #${data.id} — ${data.customer_name} | ${data.product_name} | ${data.status}`;
+
+      logEvent(operation, desc);
+
+      if (operation === "INSERT") {
+        orders.set(data.id, data);
+        addRow(data, true);
+      } else if (operation === "UPDATE") {
+        orders.set(data.id, data);
+        updateRow(data);
+      } else if (operation === "DELETE") {
+        orders.delete(data.id);
+        removeRow(data.id);
+      }
+
+      updateStats();
+    }
+  }
+
+  // ── REST: initial load ──────────────────────────────────────────────────
+  async function loadOrders() {
+    try {
+      const res = await fetch("/api/orders");
+      const json = await res.json();
+      if (!json.success) throw new Error(json.error);
+      json.orders.forEach(o => {
+        orders.set(o.id, o);
+        addRow(o, false);
+      });
+      updateStats();
+    } catch (e) {
+      logEvent("SYSTEM", "Failed to load orders: " + e.message);
+    }
+  }
+
+  // ── Table rendering ─────────────────────────────────────────────────────
+  function addRow(order, animate) {
+    const tbody = document.getElementById("orders-body");
+    const existing = document.getElementById(`row-${order.id}`);
+    if (existing) { updateRow(order); return; }
+
+    const tr = createRow(order);
+    if (animate) {
+      tr.style.animation = "fadeIn 0.3s ease";
+      setTimeout(() => tr.classList.add("flash-insert"), 10);
+    }
+    tbody.prepend(tr);
+    toggleEmpty();
+  }
+
+  function updateRow(order) {
+    const old = document.getElementById(`row-${order.id}`);
+    if (!old) { addRow(order, false); return; }
+    const fresh = createRow(order);
+    old.replaceWith(fresh);
+    setTimeout(() => fresh.classList.add("flash-update"), 10);
+  }
+
+  function removeRow(id) {
+    const row = document.getElementById(`row-${id}`);
+    if (!row) return;
+    row.style.transition = "opacity 0.4s, transform 0.4s";
+    row.style.opacity = "0";
+    row.style.transform = "translateX(-12px)";
+    setTimeout(() => { row.remove(); toggleEmpty(); }, 400);
+  }
+
+  function createRow(order) {
+    const tr = document.createElement("tr");
+    tr.id = `row-${order.id}`;
+    const dt = new Date(order.updated_at).toLocaleString();
+    tr.innerHTML = `
+      <td style="color:var(--muted);font-size:12px">#${order.id}</td>
+      <td>${esc(order.customer_name)}</td>
+      <td>${esc(order.product_name)}</td>
+      <td><span class="badge ${order.status}">${order.status}</span></td>
+      <td style="color:var(--muted);font-size:12px">${dt}</td>
+      <td>
+        <div class="row-actions">
+          <button class="btn-xs" onclick="updateStatus(${order.id},'pending')">Pending</button>
+          <button class="btn-xs" onclick="updateStatus(${order.id},'shipped')">Ship</button>
+          <button class="btn-xs" onclick="updateStatus(${order.id},'delivered')">Deliver</button>
+          <button class="btn-xs del" onclick="deleteOrder(${order.id})">✕</button>
+        </div>
+      </td>
+    `;
+    return tr;
+  }
+
+  function toggleEmpty() {
+    const empty = document.getElementById("empty");
+    const tbody = document.getElementById("orders-body");
+    empty.style.display = tbody.children.length === 0 ? "block" : "none";
+  }
+
+  // ── Stats ───────────────────────────────────────────────────────────────
+  function updateStats() {
+    const arr = [...orders.values()];
+    document.getElementById("stat-total").textContent     = arr.length;
+    document.getElementById("stat-pending").textContent   = arr.filter(o => o.status === "pending").length;
+    document.getElementById("stat-shipped").textContent   = arr.filter(o => o.status === "shipped").length;
+    document.getElementById("stat-delivered").textContent = arr.filter(o => o.status === "delivered").length;
+  }
+
+  // ── Event log ───────────────────────────────────────────────────────────
+  function logEvent(op, msg) {
+    const log = document.getElementById("event-log");
+    const entry = document.createElement("div");
+    entry.className = "log-entry";
+    const t = new Date().toLocaleTimeString("en-GB");
+    entry.innerHTML = `
+      <span class="log-time">${t}</span>
+      <span class="log-op ${op}">${op}</span>
+      <span style="color:var(--muted)">${esc(msg)}</span>
+    `;
+    log.prepend(entry);
+    // Keep log to last 50 entries
+    while (log.children.length > 50) log.lastChild.remove();
+  }
+
+  function clearLog() {
+    document.getElementById("event-log").innerHTML = "";
+  }
+
+  // ── API calls ───────────────────────────────────────────────────────────
+  async function submitOrder() {
+    const customer = document.getElementById("f-customer").value.trim();
+    const product  = document.getElementById("f-product").value.trim();
+    const status   = document.getElementById("f-status").value;
+    if (!customer || !product) return alert("Fill in customer and product name.");
+
+    await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customer_name: customer, product_name: product, status }),
+    });
+
+    document.getElementById("f-customer").value = "";
+    document.getElementById("f-product").value = "";
+    toggleForm();
+  }
+
+  async function updateStatus(id, status) {
+    await fetch(`/api/orders/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  async function deleteOrder(id) {
+    if (!confirm(`Delete order #${id}?`)) return;
+    await fetch(`/api/orders/${id}`, { method: "DELETE" });
+  }
+
+  const NAMES    = ["Palash J","Aarav S","Riya M","Kiran P","Arjun N","Priya K"];
+  const PRODUCTS = ["Mechanical Keyboard","Sneakers","Wireless Earbuds","Smart Watch","Laptop Stand","USB Hub","Backpack"];
+  const STATUSES = ["pending","shipped","delivered"];
+
+  async function addRandomOrder() {
+    const customer = NAMES[Math.floor(Math.random() * NAMES.length)];
+    const product  = PRODUCTS[Math.floor(Math.random() * PRODUCTS.length)];
+    const status   = STATUSES[Math.floor(Math.random() * STATUSES.length)];
+    await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ customer_name: customer, product_name: product, status }),
+    });
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────────────────
+  function setStatus(cls, label) {
+    const el = document.getElementById("ws-status");
+    el.className = cls;
+    document.getElementById("ws-label").textContent = label;
+  }
+
+  function toggleForm() {
+    document.getElementById("add-form").classList.toggle("open");
+  }
+
+  function esc(str) {
+    return String(str)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;")
+      .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+
+  // ── Boot ─────────────────────────────────────────────────────────────────
+  loadOrders();
+  connect();
+</script>
+</body>
+</html>
